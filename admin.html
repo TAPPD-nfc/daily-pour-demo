@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My dashboard</title>
+<style>
+:root{color-scheme:light;--bg:#f2eee6;--card:#fffdf9;--ink:#0d2a7a;--bar:#2f56c9}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b1638;--card:#142352;--ink:#f2eee6;--bar:#7d9bff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:20px 16px}
+input,button,select{font:inherit;padding:11px 14px;border-radius:10px;border:1px solid var(--ink);background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+form{max-width:340px;margin:12vh auto;display:grid;gap:10px}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header h1{margin:0 auto 0 0;font-size:22px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.card{background:var(--card);border-radius:14px;padding:14px}
+.big{font-size:30px;font-weight:800}
+h2{font-size:16px;margin:0 0 10px}
+.row{display:grid;grid-template-columns:90px 1fr 36px;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.row i{height:12px;border-radius:6px;background:var(--bar)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<form id="login"><h1>My login</h1><input id="email" type="email" placeholder="Email" autocomplete="username" required><input id="pass" type="password" placeholder="Password" autocomplete="current-password" required><button>Log in</button><p id="msg" role="alert"></p></form>
+<div id="dash" hidden><header><h1>All cafes</h1><select id="days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="3650">All time</option></select><label><input type="checkbox" id="hide"> Hide cafe names</label><button id="out">Log out</button></header>
+<p id="status"></p><div class="grid" id="cards"></div><div class="cols" id="charts"></div></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id),ready=!SUPABASE_URL.startsWith("PASTE");
+const db=ready?supabase.createClient(SUPABASE_URL,SUPABASE_KEY):null;
+if(!ready)$("msg").textContent="Add your Supabase values in config.js first.";
+const out=()=>{$("login").hidden=false;$("dash").hidden=true};
+async function enter(){
+  const{data}=await db.from("tap_admins").select("user_id");
+  if(!data||!data.length){$("msg").textContent="This account is not an admin.";await db.auth.signOut();return out()}
+  $("login").hidden=true;$("dash").hidden=false;load();
+}
+$("login").onsubmit=async e=>{e.preventDefault();if(!db)return;const{error}=await db.auth.signInWithPassword({email:$("email").value,password:$("pass").value});if(error)$("msg").textContent=error.message;else enter()};
+$("out").onclick=async()=>{await db.auth.signOut();out()};
+$("days").onchange=$("hide").onchange=()=>load();
+if(db)db.auth.getSession().then(r=>r.data.session&&enter());
+const esc=s=>String(s).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";");
+const card=(l,v,n="")=>`<div class="card">${l}<div class="big">${v}</div><small>${n}</small></div>`;
+function chart(t,pairs){const m=Math.max(1,...pairs.map(p=>p[1]));return `<div class="card"><h2>${t}</h2>`+pairs.map(([k,v])=>`<div class="row"><span>${esc(k)}</span><div><i style="display:block;width:${v/m*100}%"></i></div><span>${v}</span></div>`).join("")+"</div>"}
+async function load(){
+  const from=new Date(Date.now()-$("days").value*864e5).toISOString();let rows=[];
+  for(let i=0;;i+=1000){const{data,error}=await db.from("tap_events").select("*").gte("created_at",from).order("id").range(i,i+999);
+    if(error){$("status").textContent="Could not load: "+error.message;return}
+    rows=rows.concat(data);if(data.length<1000)break}
+  const is=t=>rows.filter(r=>r.type===t),taps=is("tap"),qr=taps.filter(r=>r.source==="qr").length,nfc=taps.length-qr;
+  const acted=new Set(rows.filter(r=>r.type!=="tap").map(r=>r.device)),people=new Set(taps.map(r=>r.device)),used=[...people].filter(d=>acted.has(d)).length;
+  const stars=is("rating").map(r=>r.value),cafes=[...new Set(rows.map(r=>r.cafe))];
+  $("status").textContent=rows.length?"Updated "+new Date().toLocaleTimeString():"No data yet.";
+  $("cards").innerHTML=card("Total taps and scans",taps.length)+card("Visitors",people.size,"counted by phone")+
+    card("Used a button",people.size?Math.round(used/people.size*100)+"%":"-","of visitors")+
+    card("Menu opens",is("menu").length)+card("Star ratings",stars.length,stars.length?(stars.reduce((a,b)=>a+b)/stars.length).toFixed(1)+" ★ average":"")+
+    card("Google review button",is("review_click").length,"presses, not posted reviews")+card("Active cafes",cafes.length);
+  $("charts").innerHTML=chart("NFC tap or QR scan",[["NFC",nfc],["QR",qr]])+
+    chart("Buttons used",[["Menu",is("menu").length],["Wi-Fi",is("wifi").length],["Pay",is("pay").length],["Review",is("review").length]])+
+    chart("Taps by cafe",cafes.map((c,i)=>[$("hide").checked?"Cafe "+(i+1):c,taps.filter(r=>r.cafe===c).length]));
+}
+</script></body></html>
