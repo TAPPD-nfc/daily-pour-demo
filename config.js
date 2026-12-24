@@ -1,0 +1,3 @@
+const SUPABASE_URL = "PASTE_PROJECT_URL";
+const SUPABASE_KEY = "PASTE_ANON_PUBLIC_KEY";
+const CAFE = "daily-pour";
