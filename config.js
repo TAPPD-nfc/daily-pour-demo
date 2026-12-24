@@ -1,3 +1,3 @@
-const SUPABASE_URL = "PASTE_PROJECT_URL";
-const SUPABASE_KEY = "PASTE_ANON_PUBLIC_KEY";
+const SUPABASE_URL = "https://ijfevnxmunufhsiozyaa.supabase.co";
+const SUPABASE_KEY = "sb_publishable_CMPFzWMXXEbtehH9V6Su9g_9dDa1jbe";
 const CAFE = "daily-pour";
